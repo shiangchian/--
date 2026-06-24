@@ -280,6 +280,44 @@
             height: 100%;
             display: block;
         }
+
+        /* ── MOBILE ── */
+        @media (max-width: 768px) {
+            #gravity-verse {
+                font-size: clamp(11px, 3.8vw, 15px);
+                line-height: 2.2;
+                padding: 0 20px;
+                letter-spacing: 0.1em;
+            }
+            #verse-text {
+                width: 85%;
+                font-size: clamp(0.85rem, 3.5vw, 1.1rem);
+                line-height: 2.2;
+                letter-spacing: 0.15em;
+            }
+            #text-name {
+                top: 38%;
+                font-size: clamp(1rem, 5vw, 1.5rem);
+            }
+            #text-date {
+                top: 55%;
+                font-size: clamp(0.9rem, 4vw, 1.2rem);
+            }
+            #photo-container {
+                width: 90%;
+                height: 50vh;
+            }
+            #start-wrapper {
+                transform: scale(0.85);
+            }
+            #enter-btn {
+                font-size: 0.75rem;
+                padding: 10px 18px;
+            }
+            #bottom-bar {
+                bottom: 8%;
+            }
+        }
     </style>
 </head>
 
@@ -342,19 +380,37 @@
             const scene     = document.getElementById('gravity-scene');
             const container = document.getElementById('gravity-verse');
 
-            // Build character spans
+            // Build character spans by lines and words to prevent splitting words on mobile wrapping
             const charSpans = [];
-            VERSE.split('').forEach(ch => {
-                if (ch === '\n') { container.appendChild(document.createElement('br')); return; }
-                const sp = document.createElement('span');
-                sp.className   = 'gch';
-                if (ch === ' ') {
-                    sp.innerHTML = '&nbsp;';
-                } else {
-                    sp.textContent = ch;
+            const lines = VERSE.split('\n');
+            lines.forEach((line, lineIdx) => {
+                if (lineIdx > 0) {
+                    container.appendChild(document.createElement('br'));
                 }
-                container.appendChild(sp);
-                charSpans.push(sp);
+                const words = line.split(' ');
+                words.forEach((word, wordIdx) => {
+                    if (wordIdx > 0) {
+                        const spaceSp = document.createElement('span');
+                        spaceSp.className = 'gch';
+                        spaceSp.innerHTML = '&nbsp;';
+                        container.appendChild(spaceSp);
+                        charSpans.push(spaceSp);
+                    }
+                    
+                    const wordWrapper = document.createElement('span');
+                    wordWrapper.style.whiteSpace = 'nowrap';
+                    wordWrapper.style.display = 'inline-block';
+                    
+                    word.split('').forEach(ch => {
+                        const sp = document.createElement('span');
+                        sp.className = 'gch';
+                        sp.textContent = ch;
+                        wordWrapper.appendChild(sp);
+                        charSpans.push(sp);
+                    });
+                    
+                    container.appendChild(wordWrapper);
+                });
             });
 
             // Typewriter

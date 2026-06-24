@@ -377,6 +377,51 @@
     pointer-events: all;
   }
   .detail-nav-btn:hover { color: #1a1a1a; }
+
+  /* ── MOBILE ── */
+  @media (max-width: 768px) {
+    /* header */
+    .back-btn   { top: 16px; left: 16px; font-size: 10px; }
+    .mem-title  { font-size: 9px; letter-spacing: .14em; top: 18px; }
+    .counter    { top: 18px; right: 16px; font-size: 9px; }
+
+    /* caption */
+    .caption          { bottom: 52px; }
+    .caption-name     { font-size: 10px; letter-spacing: .14em; }
+    .caption-hint     { font-size: 9px; }
+
+    /* photo-info */
+    #photo-info       { bottom: 52px; right: 16px; }
+    #photo-info .pi-num { font-size: 22px; }
+    #photo-info .pi-label { font-size: 8px; }
+
+    /* drag hint */
+    .drag-hint { bottom: 38px; }
+
+    /* detail panel — stack vertically on mobile */
+    #detail-panel     { flex-direction: column; }
+    #detail-photo-wrap {
+      width: 100%;
+      height: 45vh;
+      transform: translateY(-40px);
+    }
+    #detail-img, #detail-canvas-img {
+      max-height: 42vh;
+      max-width: 92%;
+    }
+    #detail-info {
+      width: 100%;
+      height: auto;
+      padding: 20px 24px 80px;
+      transform: translateY(40px);
+      overflow-y: auto;
+    }
+    .di-num     { font-size: 40px; }
+    .di-title   { font-size: clamp(18px, 5vw, 26px); }
+    .di-body    { font-size: 12px; }
+    #detail-close { top: 16px; right: 16px; }
+    .detail-nav   { bottom: 20px; right: 24px; }
+  }
 </style>
 </head>
 <body>
@@ -466,6 +511,15 @@ const PHOTOS = [
   'image/IMG_1514.JPG','image/IMG_2334.JPG','image/IMG_4131.JPG','image/IMG_4221.JPG',
   'image/IMG_4732.JPG','image/IMG_4832.JPG','image/IMG_5013.JPG','image/IMG_5120.JPG'
 ];
+
+// Preload all unique images in the background to prevent click stutters/stalls
+const uniquePhotos = [...new Set(PHOTOS)];
+const preloadedImages = {};
+uniquePhotos.forEach(src => {
+  const img = new Image();
+  img.src = src;
+  preloadedImages[src] = img;
+});
 
 /* ══════════════════════════════════════════════
    PHOTO METADATA — fill in your content here
@@ -680,6 +734,8 @@ function makePlaceholder(idx) {
   return new THREE.CanvasTexture(cvs);
 }
 
+const loadedTextures = {};
+
 PHOTOS.forEach((src, i) => {
   const angle = (i / N) * Math.PI * 2;
   const x = RADIUS * Math.cos(angle);
@@ -698,12 +754,23 @@ PHOTOS.forEach((src, i) => {
   });
   materials.push(mat);
 
-  // attempt to load real image
-  loader.load(src, (loadedTex) => {
-    loadedTex.encoding = THREE.sRGBEncoding;
-    mat.map = loadedTex;
-    mat.needsUpdate = true;
-  }, undefined, () => { /* silently keep placeholder */ });
+  // attempt to load real image, reusing already loaded textures to prevent GPU upload stutter
+  if (loadedTextures[src]) {
+    mat.map = loadedTextures[src];
+  } else {
+    loader.load(src, (loadedTex) => {
+      loadedTex.encoding = THREE.sRGBEncoding;
+      loadedTextures[src] = loadedTex;
+      
+      // Update all materials that share this same source
+      materials.forEach((m, idx) => {
+        if (PHOTOS[idx] === src) {
+          m.map = loadedTex;
+          m.needsUpdate = true;
+        }
+      });
+    }, undefined, () => { /* silently keep placeholder */ });
+  }
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, 0, z);
@@ -930,29 +997,27 @@ function populateDetail(idx) {
   const d  = PHOTO_DATA[idx];
   const src = PHOTOS[idx];
 
+  const mask = (str) => str.replace(/[a-zA-Z]/g, 'X');
+
   document.getElementById('di-num').textContent    = String(idx + 1).padStart(2, '0');
-  document.getElementById('di-eyebrow').textContent = d.eyebrow;
-  document.getElementById('di-title').textContent  = d.title;
-  document.getElementById('di-body').innerHTML     = d.body;
-  document.getElementById('di-date').textContent   = d.date;
-  document.getElementById('di-place').textContent  = d.place;
-  document.getElementById('di-with').textContent   = d.with;
+  document.getElementById('di-eyebrow').textContent = mask(d.eyebrow);
+  document.getElementById('di-title').textContent  = mask(d.title);
+  document.getElementById('di-body').innerHTML     = mask(d.body);
+  document.getElementById('di-date').textContent   = mask(d.date);
+  document.getElementById('di-place').textContent  = mask(d.place);
+  document.getElementById('di-with').textContent   = mask(d.with);
+
+  // Mask the labels as well to make it uniform
+  document.querySelectorAll('.di-meta-label').forEach(el => {
+    if (!el.dataset.original) el.dataset.original = el.textContent;
+    el.textContent = mask(el.dataset.original);
+  });
 
   // show real image if available, else render placeholder from mesh texture
   const img    = document.getElementById('detail-img');
   const cvs    = document.getElementById('detail-canvas-img');
 
-  img.style.display = 'none';
-  cvs.style.display = 'none';
-
-  const testImg = new Image();
-  testImg.onload = () => {
-    img.src = src;
-    img.style.display = 'block';
-    cvs.style.display = 'none';
-  };
-  testImg.onerror = () => {
-    // draw placeholder on canvas
+  function drawPlaceholder() {
     img.style.display = 'none';
     cvs.style.display = 'block';
     const pw = document.getElementById('detail-photo-wrap');
@@ -978,8 +1043,33 @@ function populateDetail(idx) {
     const vig2 = c.createRadialGradient(cW/2,cH/2,cH*.2,cW/2,cH/2,cH*.8);
     vig2.addColorStop(0,'rgba(0,0,0,0)'); vig2.addColorStop(1,'rgba(0,0,0,0.55)');
     c.fillStyle = vig2; c.fillRect(0,0,cW,cH);
-  };
-  testImg.src = src;
+  }
+
+  // Check if image is preloaded and cached to show it instantly
+  const cachedImg = preloadedImages[src];
+  if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+    img.src = src;
+    img.style.display = 'block';
+    cvs.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    cvs.style.display = 'none';
+
+    const testImg = new Image();
+    testImg.onload = () => {
+      if (detailIndex === idx) {
+        img.src = src;
+        img.style.display = 'block';
+        cvs.style.display = 'none';
+      }
+    };
+    testImg.onerror = () => {
+      if (detailIndex === idx) {
+        drawPlaceholder();
+      }
+    };
+    testImg.src = src;
+  }
 }
 
 function closeDetail() {
